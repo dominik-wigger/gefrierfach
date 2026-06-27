@@ -9,6 +9,7 @@
             --primary: #2196F3;
             --danger: #ef5350;
             --success: #66bb6a;
+            --warning: #ffb74d;
             --bg: #f5f7fb;
             --card-bg: #ffffff;
             --text: #333333;
@@ -107,8 +108,23 @@
         .item-title { font-weight: bold; font-size: 1rem; }
         .item-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
         .tag-badge { background: #f0f0f0; font-size: 0.75rem; padding: 2px 6px; border-radius: 4px; color: #555; }
-        .item-info { font-size: 0.8rem; color: #777; margin-top: 2px; }
+        .item-info { font-size: 0.8rem; color: #777; margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
         
+        .note-text { color: #1565C0; font-style: italic; font-weight: 500; }
+        
+        .warn-badge {
+            background: #fff3e0;
+            color: #e65100;
+            border: 1px solid var(--warning);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: bold;
+            display: inline-block;
+            margin-top: 3px;
+            font-size: 0.75rem;
+            width: fit-content;
+        }
+
         .action-zone { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
         .weight-badge { background: #e8f5e9; color: #2e7d32; padding: 4px 8px; border-radius: 6px; font-weight: bold; font-size: 0.85rem; }
         .btn-minus { background: var(--danger); color: white; padding: 5px 10px; border-radius: 6px; font-size: 0.8rem; width: auto; }
@@ -135,6 +151,10 @@
         <div class="form-group">
             <label>Gewicht (in Gramm)</label>
             <input type="number" id="itemWeight" placeholder="z.B. 500">
+        </div>
+        <div class="form-group">
+            <label>Notiz / MHD (Optional)</label>
+            <input type="text" id="itemNote" placeholder="z.B. MHD 12/26, Packung 1, Aktion...">
         </div>
         <div class="form-group">
             <label>Kategorien auswählen:</label>
@@ -167,7 +187,7 @@
 </div>
 
 <script>
-    // ====== OPTIONAL: HIER DEINE GEHEIMEN SCHLÜSSEL VON JSONBIN EINTRAGEN ======
+    // ====== MANDATORISCH: HIER DEINE GEHEIMEN SCHLÜSSEL VON JSONBIN EINTRAGEN ======
     const BIN_ID = "6a3fc0b7f5f4af5e2938c1e6"; 
     const MASTER_KEY = "$2a$10$5EiCbA.j0VPNI7hV2xZ1LeCbysbpgI/dF.liFCkZol1rtnm4IwoBW";
     // =========================================================================
@@ -176,6 +196,19 @@
         "🥩 Fleisch - Rind", "🥩 Fleisch - Schwein", "🥩 Fleisch - Hähnchen",
         "🐟 Fisch", "🥦 Gemüse", "🍓 Obst", "🍦 Eis", "🍲 Fertiggerichte", "❓ Sonstiges"
     ];
+
+    // Feste Haltbarkeitslimits im Code hinterlegt (in Monaten)
+    const STORAGE_LIMITS = {
+        "🥩 Fleisch - Schwein": 6,
+        "🥩 Fleisch - Hähnchen": 6,
+        "🥩 Fleisch - Rind": 12,
+        "🐟 Fisch": 4,
+        "🥦 Gemüse": 12,
+        "🍓 Obst": 12,
+        "🍦 Eis": 6,
+        "🍲 Fertiggerichte": 3,
+        "❓ Sonstiges": 6
+    };
 
     let db = [];
     let currentPhotoBase64 = "";
@@ -190,7 +223,6 @@
         setTimeout(() => { toast.style.display = 'none'; }, 3000);
     }
 
-    // Foto-Verarbeitung komplett in Try-Catch gepackt, falls iCloud meckert
     try {
         document.getElementById('itemPhoto').addEventListener('change', function(e) {
             const file = e.target.files[0];
@@ -219,7 +251,7 @@
                 reader.readAsDataURL(file);
             }
         });
-    } catch(e) { console.log("Foto-Upload im lokalen Modus eingeschränkt."); }
+    } catch(e) { console.log("Foto-Upload eingeschränkt."); }
 
     function isDemoMode() {
         return (!BIN_ID || BIN_ID.includes("HIER_DEINE"));
@@ -227,51 +259,41 @@
 
     function loadData() {
         if (isDemoMode()) {
-            setStatus("💡 Testmodus (Aktiv): Eingaben klappen jetzt!");
+            setStatus("💡 Testmodus (Aktiv)");
             renderItems();
             return;
         }
         
         setStatus("🔄 Synchronisiere mit Cloud...");
-        try {
-            fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
-                method: "GET", headers: { "X-Master-Key": MASTER_KEY }
-            })
-            .then(res => res.json())
-            .then(data => {
-                db = data.record || [];
-                renderItems();
-                setStatus("✅ Synchronisiert");
-            })
-            .catch(() => { setStatus("❌ Cloud-Verbindungsfehler."); });
-        } catch(e) {
-            setStatus("❌ Cloud-Sicherheitsblockade durch iCloud App.");
-        }
+        fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
+            method: "GET", headers: { "X-Master-Key": MASTER_KEY }
+        })
+        .then(res => res.json())
+        .then(data => {
+            db = data.record || [];
+            renderItems();
+            setStatus("✅ Synchronisiert");
+        })
+        .catch(() => { setStatus("❌ Cloud-Verbindungsfehler."); });
     }
 
     function saveData() {
-        if (isDemoMode()) {
-            renderItems();
-            return;
-        }
+        if (isDemoMode()) { renderItems(); return; }
 
         setStatus("⏳ Speichere in Cloud...");
-        try {
-            fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
-                method: "PUT",
-                headers: { "Content-Type": "application/json", "X-Master-Key": MASTER_KEY },
-                body: JSON.stringify(db)
-            })
-            .then(() => { setStatus("✅ In Cloud gesichert"); renderItems(); })
-            .catch(() => { setStatus("❌ Fehler beim Upload!"); });
-        } catch(e) {
-            setStatus("❌ Fehler: iCloud blockiert Internet-Upload.");
-        }
+        fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", "X-Master-Key": MASTER_KEY },
+            body: JSON.stringify(db)
+        })
+        .then(() => { setStatus("✅ In Cloud gesichert"); renderItems(); })
+        .catch(() => { setStatus("❌ Fehler beim Upload!"); });
     }
 
     function addItem() {
         const name = document.getElementById('itemName').value;
         const weight = parseInt(document.getElementById('itemWeight').value);
+        const note = document.getElementById('itemNote').value.trim();
         
         const categories = [];
         document.querySelectorAll('.cat-checkbox:checked').forEach(cb => {
@@ -285,8 +307,9 @@
             id: Date.now(),
             name: name,
             weight: weight,
+            note: note,
             categories: categories,
-            date: new Date().toLocaleDateString('de-DE'),
+            date: new Date().toISOString(), 
             photo: currentPhotoBase64 || "https://via.placeholder.com/60?text=Kalt"
         };
 
@@ -296,6 +319,7 @@
         // Formular leeren
         document.getElementById('itemName').value = "";
         document.getElementById('itemWeight').value = "";
+        document.getElementById('itemNote').value = "";
         document.getElementById('itemPhoto').value = "";
         const preview = document.getElementById('preview');
         if(preview) preview.style.display = "none";
@@ -331,6 +355,33 @@
         renderItems();
     }
 
+    function formatDate(isoString) {
+        if(!isoString) return "Unbekannt";
+        if(!isoString.includes("-")) return isoString; 
+        const d = new Date(isoString);
+        return d.toLocaleDateString('de-DE');
+    }
+
+    // Prüft dynamisch basierend auf den Artikelkategorien, ob das Limit überschritten ist
+    function checkOverdueStatus(isoString, itemCategories) {
+        if (!isoString || !isoString.includes("-")) return false;
+        
+        // Finde das kürzeste Limit unter allen zugeordneten Kategorien
+        let shortestLimit = 999;
+        itemCategories.forEach(cat => {
+            const limit = STORAGE_LIMITS[cat] || 6;
+            if(limit < shortestLimit) shortestLimit = limit;
+        });
+
+        const recordDate = new Date(isoString);
+        const today = new Date();
+        const diffTime = Math.abs(today - recordDate);
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        const diffMonths = diffDays / 30.44;
+        
+        return diffMonths >= shortestLimit;
+    }
+
     function renderItems() {
         const container = document.getElementById('accordionContainer');
         if(!container) return;
@@ -341,7 +392,8 @@
         const filteredDB = db.filter(item => {
             const matchesName = item.name.toLowerCase().includes(searchTerm);
             const matchesCat = item.categories.some(c => c.toLowerCase().includes(searchTerm));
-            return matchesName || matchesCat;
+            const matchesNote = item.note && item.note.toLowerCase().includes(searchTerm);
+            return matchesName || matchesCat || matchesNote;
         });
 
         ALL_CATEGORIES.forEach(cat => {
@@ -380,12 +432,23 @@
                         tagsHtml += `<span class="tag-badge">${c}</span>`;
                     });
 
+                    // Notiz-HTML nur erzeugen, wenn eine Notiz vorhanden ist
+                    const noteHtml = item.note ? `<div class="note-text">📝 ${item.note}</div>` : '';
+                    
+                    // Automatischer Haltbarkeits-Check
+                    const isOverdue = checkOverdueStatus(item.date, item.categories);
+                    const warnHtml = isOverdue ? `<div class="warn-badge">⚠️ Überlagert!</div>` : '';
+
                     card.innerHTML = `
                         <img class="item-img" src="${item.photo}">
                         <div class="item-details">
                             <div class="item-title">${item.name}</div>
                             <div class="item-tags">${tagsHtml}</div>
-                            <div class="item-info">📅 ${item.date}</div>
+                            <div class="item-info">
+                                <span>📅 ${formatDate(item.date)}</span>
+                                ${noteHtml}
+                            </div>
+                            ${warnHtml}
                         </div>
                         <div class="action-zone">
                             <span class="weight-badge">${item.weight}g</span>
@@ -398,7 +461,6 @@
         });
     }
 
-    // Direktstart erzwingen
     loadData();
 </script>
 
