@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gefrierfach Manager Pro</title>
+    <style>
+        :root {
+            --primary: #2196F3;
+            --danger: #ef5350;
+            --success: #66bb6a;
+            --bg: #f5f7fb;
+            --card-bg: #ffffff;
+            --text: #333333;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 15px;
+        }
+        .container { max-width: 500px; margin: 0 auto; }
+        h1 { text-align: center; color: #1565C0; font-size: 1.5rem; margin-bottom: 15px; }
+        .card {
+            background: var(--card-bg);
+            padding: 15px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            margin-bottom: 15px;
+        }
+        .form-group { margin-bottom: 12px; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem; }
+        input { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; font-size: 1rem; }
+        
+        .alert-toast {
+            display: none;
+            background: #e8f5e9;
+            color: #2e7d32;
+            border: 1px solid var(--success);
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+            font-weight: bold;
+            margin-bottom: 15px;
+            font-size: 0.95rem;
+        }
+
+        .category-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            margin-top: 5px;
+        }
+        .cat-checkbox { display: none; }
+        .cat-label {
+            display: block;
+            padding: 8px;
+            background: #eee;
+            border-radius: 6px;
+            text-align: center;
+            font-size: 0.85rem;
+            cursor: pointer;
+            border: 2px solid transparent;
+            user-select: none;
+        }
+        .cat-checkbox:checked + .cat-label {
+            background: #e3f2fd;
+            border-color: var(--primary);
+            font-weight: bold;
+        }
+
+        button {
+            width: 100%; padding: 12px; border: none; border-radius: 8px;
+            font-size: 1rem; font-weight: bold; cursor: pointer; transition: background 0.2s;
+        }
+        .btn-primary { background: var(--primary); color: white; }
+        
+        .accordion-sec { margin-bottom: 8px; }
+        .accordion-btn {
+            background: #e1f5fe;
+            color: #0277bd;
+            padding: 12px;
+            width: 100%;
+            text-align: left;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .accordion-content { display: none; padding: 5px 0; }
+        .accordion-content.open { display: block; }
+
+        .item-card {
+            display: flex;
+            background: white;
+            padding: 12px;
+            border-radius: 12px;
+            margin-top: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            align-items: center;
+        }
+        .item-img { width: 55px; height: 55px; border-radius: 8px; object-fit: cover; background: #e0e0e0; margin-right: 12px; }
+        .item-details { flex-grow: 1; }
+        .item-title { font-weight: bold; font-size: 1rem; }
+        .item-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+        .tag-badge { background: #f0f0f0; font-size: 0.75rem; padding: 2px 6px; border-radius: 4px; color: #555; }
+        .item-info { font-size: 0.8rem; color: #777; margin-top: 2px; }
+        
+        .action-zone { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+        .weight-badge { background: #e8f5e9; color: #2e7d32; padding: 4px 8px; border-radius: 6px; font-weight: bold; font-size: 0.85rem; }
+        .btn-minus { background: var(--danger); color: white; padding: 5px 10px; border-radius: 6px; font-size: 0.8rem; width: auto; }
+        
+        .file-input-label { display: inline-block; background: #e0e0e0; padding: 8px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; text-align: center; width: 100%; box-sizing: border-box; }
+        #preview { max-height: 80px; display: none; margin-top: 5px; border-radius: 6px; }
+        .status-bar { text-align: center; font-size: 0.85rem; color: #666; margin-bottom: 15px; font-style: italic; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🧊 Unser Gefrierfach</h1>
+    <div id="statusBar" class="status-bar">Initialisiere...</div>
+    <div id="toastMessage" class="alert-toast"></div>
+    
+    <!-- Formular -->
+    <div class="card">
+        <h2 style="margin-top:0; font-size: 1.1rem; color:#1565C0;">Neues Produkt einlagern</h2>
+        <div class="form-group">
+            <label>Was ist es?</label>
+            <input type="text" id="itemName" placeholder="z.B. Chicken Nuggets, Erdbeeren...">
+        </div>
+        <div class="form-group">
+            <label>Gewicht (in Gramm)</label>
+            <input type="number" id="itemWeight" placeholder="z.B. 500">
+        </div>
+        <div class="form-group">
+            <label>Kategorien auswählen:</label>
+            <div class="category-grid">
+                <input type="checkbox" id="cat-f-rind" value="🥩 Fleisch - Rind" class="cat-checkbox"><label for="cat-f-rind" class="cat-label">🥩 Fleisch - Rind</label>
+                <input type="checkbox" id="cat-f-schwein" value="🥩 Fleisch - Schwein" class="cat-checkbox"><label for="cat-f-schwein" class="cat-label">🥩 Fleisch - Schwein</label>
+                <input type="checkbox" id="cat-f-huhn" value="🥩 Fleisch - Hähnchen" class="cat-checkbox"><label for="cat-f-huhn" class="cat-label">🥩 Fleisch - Hähnchen</label>
+                <input type="checkbox" id="cat-fisch" value="🐟 Fisch" class="cat-checkbox"><label for="cat-fisch" class="cat-label">🐟 Fisch</label>
+                <input type="checkbox" id="cat-gemuese" value="🥦 Gemüse" class="cat-checkbox"><label for="cat-gemuese" class="cat-label">🥦 Gemüse</label>
+                <input type="checkbox" id="cat-obst" value="🍓 Obst" class="cat-checkbox"><label for="cat-obst" class="cat-label">🍓 Obst</label>
+                <input type="checkbox" id="cat-eis" value="🍦 Eis" class="cat-checkbox"><label for="cat-eis" class="cat-label">🍦 Eis</label>
+                <input type="checkbox" id="cat-fertig" value="🍲 Fertiggerichte" class="cat-checkbox"><label for="cat-fertig" class="cat-label">🍲 Fertiggerichte</label>
+                <input type="checkbox" id="cat-sonst" value="❓ Sonstiges" class="cat-checkbox"><label for="cat-sonst" class="cat-label">❓ Sonstiges</label>
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Foto (Optional)</label>
+            <label class="file-input-label" id="fileLabel">📸 Foto aufnehmen / auswählen</label>
+            <input type="file" id="itemPhoto" accept="image/*" style="display:none;">
+            <img id="preview" src="">
+        </div>
+        <button class="btn-primary" onclick="addItem()">In den Gefrierschrank legen</button>
+    </div>
+
+    <!-- Suchfeld -->
+    <input type="text" id="searchBar" placeholder="🔍 Suchen nach Name oder Kategorie..." onkeyup="renderItems()" style="margin-bottom: 15px;">
+
+    <!-- Aufklappbare Kategorien Liste -->
+    <div id="accordionContainer"></div>
+</div>
+
+<script>
+    // ====== OPTIONAL: HIER DEINE GEHEIMEN SCHLÜSSEL VON JSONBIN EINTRAGEN ======
+    const BIN_ID = "HIER_DEINE_BIN_ID_EINTRAGEN"; 
+    const MASTER_KEY = "HIER_DEINEN_MASTER_KEY_EINTRAGEN";
+    // =========================================================================
+
+    const ALL_CATEGORIES = [
+        "🥩 Fleisch - Rind", "🥩 Fleisch - Schwein", "🥩 Fleisch - Hähnchen",
+        "🐟 Fisch", "🥦 Gemüse", "🍓 Obst", "🍦 Eis", "🍲 Fertiggerichte", "❓ Sonstiges"
+    ];
+
+    let db = [];
+    let currentPhotoBase64 = "";
+    let openAccordions = {};
+
+    function setStatus(text) { document.getElementById('statusBar').textContent = text; }
+
+    function showToast(message) {
+        const toast = document.getElementById('toastMessage');
+        toast.textContent = message;
+        toast.style.display = 'block';
+        setTimeout(() => { toast.style.display = 'none'; }, 3000);
+    }
+
+    // Foto-Verarbeitung komplett in Try-Catch gepackt, falls iCloud meckert
+    try {
+        document.getElementById('itemPhoto').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                setStatus("⏳ Foto wird optimiert...");
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    const img = new Image();
+                    img.onload = function() {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        const maxW = 200;
+                        const scale = maxW / img.width;
+                        canvas.width = maxW;
+                        canvas.height = img.height * scale;
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        currentPhotoBase64 = canvas.toDataURL('image/jpeg', 0.6);
+                        document.getElementById('fileLabel').textContent = "✅ Foto optimiert";
+                        const preview = document.getElementById('preview');
+                        preview.src = currentPhotoBase64;
+                        preview.style.display = "block";
+                        setStatus("Bereit");
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+    } catch(e) { console.log("Foto-Upload im lokalen Modus eingeschränkt."); }
+
+    function isDemoMode() {
+        return (!BIN_ID || BIN_ID.includes("HIER_DEINE"));
+    }
+
+    function loadData() {
+        if (isDemoMode()) {
+            setStatus("💡 Testmodus (Aktiv): Eingaben klappen jetzt!");
+            renderItems();
+            return;
+        }
+        
+        setStatus("🔄 Synchronisiere mit Cloud...");
+        try {
+            fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
+                method: "GET", headers: { "X-Master-Key": MASTER_KEY }
+            })
+            .then(res => res.json())
+            .then(data => {
+                db = data.record || [];
+                renderItems();
+                setStatus("✅ Synchronisiert");
+            })
+            .catch(() => { setStatus("❌ Cloud-Verbindungsfehler."); });
+        } catch(e) {
+            setStatus("❌ Cloud-Sicherheitsblockade durch iCloud App.");
+        }
+    }
+
+    function saveData() {
+        if (isDemoMode()) {
+            renderItems();
+            return;
+        }
+
+        setStatus("⏳ Speichere in Cloud...");
+        try {
+            fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json", "X-Master-Key": MASTER_KEY },
+                body: JSON.stringify(db)
+            })
+            .then(() => { setStatus("✅ In Cloud gesichert"); renderItems(); })
+            .catch(() => { setStatus("❌ Fehler beim Upload!"); });
+        } catch(e) {
+            setStatus("❌ Fehler: iCloud blockiert Internet-Upload.");
+        }
+    }
+
+    function addItem() {
+        const name = document.getElementById('itemName').value;
+        const weight = parseInt(document.getElementById('itemWeight').value);
+        
+        const categories = [];
+        document.querySelectorAll('.cat-checkbox:checked').forEach(cb => {
+            categories.push(cb.value);
+        });
+
+        if (!name || !weight) { alert("Bitte Name und Gewicht ausfüllen!"); return; }
+        if (categories.length === 0) { categories.push("❓ Sonstiges"); }
+
+        const newItem = {
+            id: Date.now(),
+            name: name,
+            weight: weight,
+            categories: categories,
+            date: new Date().toLocaleDateString('de-DE'),
+            photo: currentPhotoBase64 || "https://via.placeholder.com/60?text=Kalt"
+        };
+
+        db.push(newItem);
+        saveData();
+        
+        // Formular leeren
+        document.getElementById('itemName').value = "";
+        document.getElementById('itemWeight').value = "";
+        document.getElementById('itemPhoto').value = "";
+        const preview = document.getElementById('preview');
+        if(preview) preview.style.display = "none";
+        document.getElementById('fileLabel').textContent = "📸 Foto aufnehmen / auswählen";
+        document.querySelectorAll('.cat-checkbox').forEach(cb => cb.checked = false);
+        currentPhotoBase64 = "";
+
+        showToast("🎉 Erfolgreich eingelagert!");
+    }
+
+    function reduceWeight(id) {
+        const item = db.find(i => i.id === id);
+        if (!item) return;
+
+        const amount = prompt(`Wie viel Gramm von "${item.name}" wurden entnommen? (Aktuell: ${item.weight}g)`);
+        const weightToRemove = parseInt(amount);
+        if (isNaN(weightToRemove) || weightToRemove <= 0) return;
+
+        if (weightToRemove >= item.weight) {
+            if (confirm(`"${item.name}" ist leer. Komplett löschen?`)) {
+                db = db.filter(i => i.id !== id);
+                showToast("🗑️ Produkt komplett aufgebraucht und gelöscht!");
+            }
+        } else {
+            item.weight -= weightToRemove;
+            showToast(`⚖️ Entnahme erfolgreich! Noch ${item.weight}g übrig.`);
+        }
+        saveData();
+    }
+
+    function toggleAccordion(catName) {
+        openAccordions[catName] = !openAccordions[catName];
+        renderItems();
+    }
+
+    function renderItems() {
+        const container = document.getElementById('accordionContainer');
+        if(!container) return;
+        
+        const searchTerm = document.getElementById('searchBar').value.toLowerCase();
+        container.innerHTML = "";
+
+        const filteredDB = db.filter(item => {
+            const matchesName = item.name.toLowerCase().includes(searchTerm);
+            const matchesCat = item.categories.some(c => c.toLowerCase().includes(searchTerm));
+            return matchesName || matchesCat;
+        });
+
+        ALL_CATEGORIES.forEach(cat => {
+            const catItems = filteredDB.filter(item => item.categories.includes(cat));
+            if (searchTerm !== "" && catItems.length === 0) return;
+
+            const totalWeightInCat = catItems.reduce((sum, item) => sum + item.weight, 0);
+            const isOpen = openAccordions[cat] || (searchTerm !== "");
+
+            const sec = document.createElement('div');
+            sec.className = 'accordion-sec';
+            
+            sec.innerHTML = `
+                <button class="accordion-btn" onclick="toggleAccordion('${cat}')">
+                    <span>${cat} (${catItems.length})</span>
+                    <span style="font-size:0.8rem; font-weight:normal; margin-right:10px;">${totalWeightInCat}g</span>
+                    <span>${isOpen ? '▲' : '▼'}</span>
+                </button>
+                <div class="accordion-content ${isOpen ? 'open' : ''}">
+                    <div id="list-${cat.replace(/[^a-zA-Z]/g, "")}"></div>
+                </div>
+            `;
+            container.appendChild(sec);
+
+            const listDiv = sec.querySelector('.accordion-content div');
+
+            if(catItems.length === 0) {
+                listDiv.innerHTML = "<p style='padding:10px; color:#999; font-size:0.9rem; text-align:center; margin:0;'>Fach ist leer</p>";
+            } else {
+                catItems.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = 'item-card';
+                    
+                    let tagsHtml = "";
+                    item.categories.forEach(c => {
+                        tagsHtml += `<span class="tag-badge">${c}</span>`;
+                    });
+
+                    card.innerHTML = `
+                        <img class="item-img" src="${item.photo}">
+                        <div class="item-details">
+                            <div class="item-title">${item.name}</div>
+                            <div class="item-tags">${tagsHtml}</div>
+                            <div class="item-info">📅 ${item.date}</div>
+                        </div>
+                        <div class="action-zone">
+                            <span class="weight-badge">${item.weight}g</span>
+                            <button class="btn-minus" onclick="reduceWeight(${item.id})">⚖️ Abzug</button>
+                        </div>
+                    `;
+                    listDiv.appendChild(card);
+                });
+            }
+        });
+    }
+
+    // Direktstart erzwingen
+    loadData();
+</script>
+
+</body>
+</html>
