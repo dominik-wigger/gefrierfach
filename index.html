@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gefrierfach Manager Pro</title>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <style>
         :root {
             --primary: #2196F3;
@@ -76,7 +77,14 @@
             font-size: 1rem; font-weight: bold; cursor: pointer; transition: background 0.2s;
         }
         .btn-primary { background: var(--primary); color: white; }
+        .btn-success { background: var(--success); color: white; }
+        .btn-secondary { background: #e0e0e0; color: #333; font-size: 0.9rem; padding: 8px; margin-top: 5px; }
+        .btn-danger { background: var(--danger); color: white; font-size: 0.9rem; padding: 8px; margin-top: 5px; }
         
+        /* Scanner Styles */
+        #scanner-container { display: none; margin: 10px 0; border: 2px dashed var(--primary); border-radius: 8px; overflow: hidden; background: #000; }
+        #reader { width: 100%; }
+
         .accordion-sec { margin-bottom: 8px; }
         .accordion-btn {
             background: #e1f5fe;
@@ -125,13 +133,17 @@
             width: fit-content;
         }
 
-        .action-zone { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+        .action-zone { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
         .weight-badge { background: #e8f5e9; color: #2e7d32; padding: 4px 8px; border-radius: 6px; font-weight: bold; font-size: 0.85rem; }
-        .btn-minus { background: var(--danger); color: white; padding: 5px 10px; border-radius: 6px; font-size: 0.8rem; width: auto; }
+        .btn-action { color: white; padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; width: auto; font-weight: normal; }
+        .btn-edit-item { background: var(--primary); }
+        .btn-minus-item { background: var(--danger); }
         
         .file-input-label { display: inline-block; background: #e0e0e0; padding: 8px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; text-align: center; width: 100%; box-sizing: border-box; }
         #preview { max-height: 80px; display: none; margin-top: 5px; border-radius: 6px; }
         .status-bar { text-align: center; font-size: 0.85rem; color: #666; margin-bottom: 15px; font-style: italic; }
+        
+        .edit-mode-indicator { background: #fff3e0; border: 1px solid var(--warning); padding: 8px; border-radius: 6px; margin-bottom: 10px; font-size: 0.85rem; display: none; font-weight: bold; color: #e65100; text-align: center; }
     </style>
 </head>
 <body>
@@ -141,13 +153,21 @@
     <div id="statusBar" class="status-bar">Initialisiere...</div>
     <div id="toastMessage" class="alert-toast"></div>
     
-    <!-- Formular -->
-    <div class="card">
-        <h2 style="margin-top:0; font-size: 1.1rem; color:#1565C0;">Neues Produkt einlagern</h2>
+    <div class="card" id="inputFormCard">
+        <div id="editIndicator" class="edit-mode-indicator">✏️ Bearbeitungsmodus aktiv</div>
+        <h2 id="formTitle" style="margin-top:0; font-size: 1.1rem; color:#1565C0;">Neues Produkt einlagern</h2>
+        
         <div class="form-group">
             <label>Was ist es?</label>
             <input type="text" id="itemName" placeholder="z.B. Chicken Nuggets, Erdbeeren...">
+            <button id="btn-toggle-scan" class="btn-secondary" onclick="startScanner()">🔍 Barcode scannen</button>
+            
+            <div id="scanner-container">
+                <div id="reader"></div>
+                <button class="btn-danger" onclick="stopScanner()">Abbrechen / Schließen</button>
+            </div>
         </div>
+
         <div class="form-group">
             <label>Gewicht (in Gramm)</label>
             <input type="number" id="itemWeight" placeholder="z.B. 500">
@@ -176,13 +196,11 @@
             <input type="file" id="itemPhoto" accept="image/*" style="display:none;">
             <img id="preview" src="">
         </div>
-        <button class="btn-primary" onclick="addItem()">In den Gefrierschrank legen</button>
+        <button id="btnSubmitForm" class="btn-primary" onclick="handleFormSubmit()">In den Gefrierschrank legen</button>
     </div>
 
-    <!-- Suchfeld -->
     <input type="text" id="searchBar" placeholder="🔍 Suchen nach Name oder Kategorie..." onkeyup="renderItems()" style="margin-bottom: 15px;">
 
-    <!-- Aufklappbare Kategorien Liste -->
     <div id="accordionContainer"></div>
 </div>
 
@@ -197,7 +215,6 @@
         "🐟 Fisch", "🥦 Gemüse", "🍓 Obst", "🍦 Eis", "🍲 Fertiggerichte", "❓ Sonstiges"
     ];
 
-    // Feste Haltbarkeitslimits im Code hinterlegt (in Monaten)
     const STORAGE_LIMITS = {
         "🥩 Fleisch - Schwein": 6,
         "🥩 Fleisch - Hähnchen": 6,
@@ -213,6 +230,8 @@
     let db = [];
     let currentPhotoBase64 = "";
     let openAccordions = {};
+    let html5QrcodeScanner = null;
+    let editItemId = null; // Speichert die ID, wenn wir im Bearbeitungsmodus sind
 
     function setStatus(text) { document.getElementById('statusBar').textContent = text; }
 
@@ -221,6 +240,86 @@
         toast.textContent = message;
         toast.style.display = 'block';
         setTimeout(() => { toast.style.display = 'none'; }, 3000);
+    }
+
+    function startScanner() {
+        document.getElementById('scanner-container').style.display = 'block';
+        document.getElementById('btn-toggle-scan').style.display = 'none';
+        setStatus("🎥 Kamera startet...");
+
+        html5QrcodeScanner = new Html5Qrcode("reader");
+        html5QrcodeScanner.start(
+            { facingMode: "environment" },
+            { fps: 10, qrbox: { width: 250, height: 150 } },
+            (decodedText) => {
+                stopScanner();
+                fetchProductFromOpenFoodFacts(decodedText);
+            },
+            () => { }
+        ).then(() => { setStatus("Bereit - Barcode reinhalten"); })
+         .catch(() => { setStatus("❌ Kamera-Fehler. Erlaubnis erteilt?"); stopScanner(); });
+    }
+
+    function stopScanner() {
+        if (html5QrcodeScanner) {
+            html5QrcodeScanner.stop().then(() => {
+                html5QrcodeScanner = null;
+                document.getElementById('scanner-container').style.display = 'none';
+                document.getElementById('btn-toggle-scan').style.display = 'block';
+                setStatus("Bereit");
+            }).catch(() => {
+                document.getElementById('scanner-container').style.display = 'none';
+                document.getElementById('btn-toggle-scan').style.display = 'block';
+                html5QrcodeScanner = null;
+            });
+        } else {
+            document.getElementById('scanner-container').style.display = 'none';
+            document.getElementById('btn-toggle-scan').style.display = 'block';
+        }
+    }
+
+    function fetchProductFromOpenFoodFacts(barcode) {
+        setStatus("🔍 Suche in Lebensmittel-Datenbank...");
+        fetch(`https://world.openfoodfacts.org/api/v2/product/${barcode}.json`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.status === 1 && data.product) {
+                    const prod = data.product;
+                    const name = prod.product_name_de || prod.product_name || "Unbekanntes Produkt";
+                    document.getElementById('itemName').value = name;
+                    
+                    const fullText = (name + " " + (prod.categories || "")).toLowerCase();
+                    document.querySelectorAll('.cat-checkbox').forEach(cb => cb.checked = false);
+                    
+                    let autoCatSet = false;
+                    if (fullText.includes("rind") || fullText.includes("beef")) { document.getElementById('cat-f-rind').checked = true; autoCatSet = true; }
+                    if (fullText.includes("schwein") || fullText.includes("pork") || fullText.includes("schinken")) { document.getElementById('cat-f-schwein').checked = true; autoCatSet = true; }
+                    if (fullText.includes("huhn") || fullText.includes("hähnchen") || fullText.includes("geflügel") || fullText.includes("chicken")) { document.getElementById('cat-f-huhn').checked = true; autoCatSet = true; }
+                    if (fullText.includes("fisch") || fullText.includes("lachs") || fullText.includes("fish") || fullText.includes("garnele")) { document.getElementById('cat-fisch').checked = true; autoCatSet = true; }
+                    if (fullText.includes("gemüse") || fullText.includes("erbsen") || fullText.includes("vegetable") || fullText.includes("spinat")) { document.getElementById('cat-gemuese').checked = true; autoCatSet = true; }
+                    if (fullText.includes("obst") || fullText.includes("beeren") || fullText.includes("erdbeer") || fullText.includes("fruit")) { document.getElementById('cat-obst').checked = true; autoCatSet = true; }
+                    if (fullText.includes("eis") || fullText.includes("ice cream")) { document.getElementById('cat-eis').checked = true; autoCatSet = true; }
+                    if (fullText.includes("fertig") || fullText.includes("pizza") || fullText.includes("baguette") || fullText.includes("lasagne")) { document.getElementById('cat-fertig').checked = true; autoCatSet = true; }
+                    
+                    if(!autoCatSet) { document.getElementById('cat-sonst').checked = true; }
+
+                    if (prod.image_front_small_url || prod.image_front_thumb_url) {
+                        currentPhotoBase64 = prod.image_front_small_url || prod.image_front_thumb_url;
+                        const preview = document.getElementById('preview');
+                        preview.src = currentPhotoBase64;
+                        preview.style.display = "block";
+                        document.getElementById('fileLabel').textContent = "✅ Datenbank-Foto aktiv";
+                    }
+
+                    showToast("🎯 Produkt erkannt! Bitte Gewicht ergänzen.");
+                    setStatus("Bereit");
+                } else {
+                    if(navigator.vibrate) navigator.vibrate(200);
+                    alert(`Barcode erkannt (${barcode}), aber Produkt ist in OpenFoodFacts unbekannt. Bitte Name von Hand eingeben!`);
+                    setStatus("Bereit");
+                }
+            })
+            .catch(() => { setStatus("❌ Fehler bei der Produktsuche."); });
     }
 
     try {
@@ -253,16 +352,10 @@
         });
     } catch(e) { console.log("Foto-Upload eingeschränkt."); }
 
-    function isDemoMode() {
-        return (!BIN_ID || BIN_ID.includes("HIER_DEINE"));
-    }
+    function isDemoMode() { return (!BIN_ID || BIN_ID.includes("HIER_DEINE")); }
 
     function loadData() {
-        if (isDemoMode()) {
-            setStatus("💡 Testmodus (Aktiv)");
-            renderItems();
-            return;
-        }
+        if (isDemoMode()) { setStatus("💡 Testmodus (Aktiv)"); renderItems(); return; }
         
         setStatus("🔄 Synchronisiere mit Cloud...");
         fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
@@ -290,15 +383,22 @@
         .catch(() => { setStatus("❌ Fehler beim Upload!"); });
     }
 
+    // Kombinierter Handler: Entscheidet ob neu anlegen oder editieren
+    function handleFormSubmit() {
+        if (editItemId !== null) {
+            updateItem();
+        } else {
+            addItem();
+        }
+    }
+
     function addItem() {
         const name = document.getElementById('itemName').value;
         const weight = parseInt(document.getElementById('itemWeight').value);
         const note = document.getElementById('itemNote').value.trim();
         
         const categories = [];
-        document.querySelectorAll('.cat-checkbox:checked').forEach(cb => {
-            categories.push(cb.value);
-        });
+        document.querySelectorAll('.cat-checkbox:checked').forEach(cb => { categories.push(cb.value); });
 
         if (!name || !weight) { alert("Bitte Name und Gewicht ausfüllen!"); return; }
         if (categories.length === 0) { categories.push("❓ Sonstiges"); }
@@ -315,8 +415,92 @@
 
         db.push(newItem);
         saveData();
+        clearForm();
+        showToast("🎉 Erfolgreich eingelagert!");
+    }
+
+    // Aktiviert den Bearbeitungsmodus und lädt die Daten ins Formular
+    function editItem(id) {
+        const item = db.find(i => i.id === id);
+        if (!item) return;
+
+        editItemId = id;
         
-        // Formular leeren
+        // Formular-Zustand visuell anpassen
+        document.getElementById('formTitle').textContent = "✏️ Produkt bearbeiten";
+        document.getElementById('formTitle').style.color = "#e65100";
+        document.getElementById('editIndicator').style.display = "block";
+        
+        const submitBtn = document.getElementById('btnSubmitForm');
+        submitBtn.textContent = "💾 Änderungen speichern";
+        submitBtn.className = "btn-success";
+
+        // Daten einfüllen
+        document.getElementById('itemName').value = item.name;
+        document.getElementById('itemWeight').value = item.weight;
+        document.getElementById('itemNote').value = item.note || "";
+        
+        // Checkboxen setzen
+        document.querySelectorAll('.cat-checkbox').forEach(cb => {
+            cb.checked = item.categories.includes(cb.value);
+        });
+
+        // Foto-Vorschau laden
+        currentPhotoBase64 = item.photo;
+        const preview = document.getElementById('preview');
+        if (item.photo && !item.photo.includes("placeholder")) {
+            preview.src = item.photo;
+            preview.style.display = "block";
+            document.getElementById('fileLabel').textContent = "✅ Foto geladen (Klick zum Ändern)";
+        } else {
+            preview.style.display = "none";
+            document.getElementById('fileLabel').textContent = "📸 Foto aufnehmen / auswählen";
+        }
+
+        // Elegant nach oben scrollen zum Formular
+        document.getElementById('inputFormCard').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // Speichert die geänderten Daten zurück in die DB
+    function updateItem() {
+        const item = db.find(i => i.id === editItemId);
+        if (!item) return;
+
+        const name = document.getElementById('itemName').value;
+        const weight = parseInt(document.getElementById('itemWeight').value);
+        const note = document.getElementById('itemNote').value.trim();
+        
+        const categories = [];
+        document.querySelectorAll('.cat-checkbox:checked').forEach(cb => { categories.push(cb.value); });
+
+        if (!name || !weight) { alert("Bitte Name und Gewicht ausfüllen!"); return; }
+        if (categories.length === 0) { categories.push("❓ Sonstiges"); }
+
+        // Werte aktualisieren (Datum belassen wir als Einlagerungsdatum)
+        item.name = name;
+        item.weight = weight;
+        item.note = note;
+        item.categories = categories;
+        item.photo = currentPhotoBase64 || "https://via.placeholder.com/60?text=Kalt";
+
+        saveData();
+        clearForm();
+        showToast("💾 Änderungen erfolgreich gespeichert!");
+    }
+
+    function clearForm() {
+        editItemId = null;
+        
+        // Visuell zurücksetzen
+        document.getElementById('formTitle').textContent = "Neues Produkt einlagern";
+        document.getElementById('formTitle').style.color = "#1565C0";
+        document.getElementById('editIndicator').style.display = "none";
+        
+        const submitBtn = document.getElementById('btnSubmitForm');
+        submitBtn.textContent = "In den Gefrierschrank legen";
+        submitBtn.className = "btn-primary";
+
+        // Werte leeren
         document.getElementById('itemName').value = "";
         document.getElementById('itemWeight').value = "";
         document.getElementById('itemNote').value = "";
@@ -326,8 +510,6 @@
         document.getElementById('fileLabel').textContent = "📸 Foto aufnehmen / auswählen";
         document.querySelectorAll('.cat-checkbox').forEach(cb => cb.checked = false);
         currentPhotoBase64 = "";
-
-        showToast("🎉 Erfolgreich eingelagert!");
     }
 
     function reduceWeight(id) {
@@ -362,11 +544,9 @@
         return d.toLocaleDateString('de-DE');
     }
 
-    // Prüft dynamisch basierend auf den Artikelkategorien, ob das Limit überschritten ist
     function checkOverdueStatus(isoString, itemCategories) {
         if (!isoString || !isoString.includes("-")) return false;
         
-        // Finde das kürzeste Limit unter allen zugeordneten Kategorien
         let shortestLimit = 999;
         itemCategories.forEach(cat => {
             const limit = STORAGE_LIMITS[cat] || 6;
@@ -428,14 +608,9 @@
                     card.className = 'item-card';
                     
                     let tagsHtml = "";
-                    item.categories.forEach(c => {
-                        tagsHtml += `<span class="tag-badge">${c}</span>`;
-                    });
+                    item.categories.forEach(c => { tagsHtml += `<span class="tag-badge">${c}</span>`; });
 
-                    // Notiz-HTML nur erzeugen, wenn eine Notiz vorhanden ist
                     const noteHtml = item.note ? `<div class="note-text">📝 ${item.note}</div>` : '';
-                    
-                    // Automatischer Haltbarkeits-Check
                     const isOverdue = checkOverdueStatus(item.date, item.categories);
                     const warnHtml = isOverdue ? `<div class="warn-badge">⚠️ Überlagert!</div>` : '';
 
@@ -452,7 +627,8 @@
                         </div>
                         <div class="action-zone">
                             <span class="weight-badge">${item.weight}g</span>
-                            <button class="btn-minus" onclick="reduceWeight(${item.id})">⚖️ Abzug</button>
+                            <button class="btn-action btn-edit-item" onclick="editItem(${item.id})">✏️ Bearbeiten</button>
+                            <button class="btn-action btn-minus-item" onclick="reduceWeight(${item.id})">⚖️ Abzug</button>
                         </div>
                     `;
                     listDiv.appendChild(card);
